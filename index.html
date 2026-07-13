@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>우리들의 방명록 (연습용)</title>
+  <title>우리들의 방명록 (Firebase 연동)</title>
   <style>
     /* ================= 꾸미기 (CSS) ================= */
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -173,44 +173,70 @@
     </div>
   </div>
 
-  <script>
-    /* =========================================================
-       ⚠️ 이 버전은 파이어베이스(서버)가 없습니다.
-       데이터는 브라우저 메모리에만 잠깐 저장돼서,
-       새로고침하면 모두 사라집니다. (서버가 없으면 저장이 안 되는 걸 체험용)
-       ========================================================= */
+  <!-- Firebase SDK 불러오기 및 스크립트 설정 (type="module" 필수) -->
+  <script type="module">
+    // Firebase 앱 인스턴스 및 Firestore(DB) 함수 가져오기
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, collection, addDoc, query, orderBy, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-    // 방명록 데이터를 담아둘 배열 (메모리에만 존재)
-    let entries = [];
+    // 제공해주신 Firebase 구성 정보
+    const firebaseConfig = {
+      apiKey: "AIzaSyA4GoqrVpMbrw9MztnjR4qwk75dUtiFb0Y",
+      authDomain: "jhtest-526ce.firebaseapp.com",
+      projectId: "jhtest-526ce",
+      storageBucket: "jhtest-526ce.firebasestorage.app",
+      messagingSenderId: "1061918911428",
+      appId: "1:1061918911428:web:4d45e1d5244395d8365291"
+    };
+
+    // Firebase 초기화
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // 데이터 및 전역 변수 설정
     let photoData = null; // 선택한 사진(base64)
     const colors = ["#6a5acd", "#e07a5f", "#3d9970", "#e6a817", "#c0559f", "#2e86de"];
 
-    /* ================= 화면 전환 ================= */
-    function enter() {
-      document.getElementById("cover").classList.remove("active");
-      document.getElementById("board").classList.add("active");
-      window.scrollTo(0, 0);
-    }
-    function goCover() {
-      document.getElementById("board").classList.remove("active");
-      document.getElementById("cover").classList.add("active");
-    }
+    /* ================= 실시간 데이터 가져오기 (Firestore) ================= */
+    // 'guestbook' 이라는 컬렉션에서 시간순(내림차순)으로 정렬하여 실시간 반영
+    const q = query(collection(db, "guestbook"), orderBy("timestamp", "desc"));
+    onSnapshot(q, (snapshot) => {
+      const entries = [];
+      snapshot.forEach((doc) => {
+        entries.push(doc.data());
+      });
+      render(entries);
+    });
 
-    /* ================= 모달 열기/닫기 ================= */
-    function openModal() {
-      document.getElementById("modalBg").classList.add("active");
-    }
-    function closeModal() {
-      document.getElementById("modalBg").classList.remove("active");
-      resetForm();
-    }
-    function resetForm() {
-      document.getElementById("nameInput").value = "";
-      document.getElementById("msgInput").value = "";
-      document.getElementById("fileInput").value = "";
-      document.getElementById("preview").style.display = "none";
-      document.getElementById("statusMsg").textContent = "";
-      photoData = null;
+    /* ================= 방명록 추가 (Firestore 저장) ================= */
+    async function submitEntry() {
+      const name = document.getElementById("nameInput").value.trim();
+      const msg = document.getElementById("msgInput").value.trim();
+      const status = document.getElementById("statusMsg");
+
+      if (!name || !msg) {
+        status.textContent = "이름과 메시지를 모두 입력해주세요.";
+        return;
+      }
+
+      status.textContent = "저장 중...";
+
+      try {
+        // Firestore 'guestbook' 컬렉션에 데이터 추가
+        await addDoc(collection(db, "guestbook"), {
+          name: name,
+          message: msg,
+          photo: photoData,
+          time: new Date().toLocaleString("ko-KR"),
+          timestamp: Date.now(), // 정렬을 위한 타임스탬프
+          color: colors[Math.floor(Math.random() * colors.length)]
+        });
+
+        closeModal();
+      } catch (error) {
+        console.error("Error adding document: ", error);
+        status.textContent = "저장 실패! 다시 시도해주세요.";
+      }
     }
 
     /* ================= 사진 선택 & 압축 ================= */
@@ -237,33 +263,10 @@
       reader.readAsDataURL(file);
     }
 
-    /* ================= 방명록 추가 ================= */
-    function submitEntry() {
-      const name = document.getElementById("nameInput").value.trim();
-      const msg = document.getElementById("msgInput").value.trim();
-      const status = document.getElementById("statusMsg");
-
-      if (!name || !msg) {
-        status.textContent = "이름과 메시지를 모두 입력해주세요.";
-        return;
-      }
-
-      entries.unshift({
-        name: name,
-        message: msg,
-        photo: photoData,
-        time: new Date().toLocaleString("ko-KR"),
-        color: colors[Math.floor(entries.length) % colors.length]
-      });
-
-      closeModal();
-      render();
-    }
-
     /* ================= 보드 그리기 ================= */
-    function render() {
+    function render(entries) {
       const box = document.getElementById("notes");
-      if (entries.length === 0) {
+      if (!entries || entries.length === 0) {
         box.innerHTML = '<div class="empty">아직 방명록이 없어요.<br>+ 추가하기로 첫 글을 남겨보세요!</div>';
         return;
       }
@@ -284,15 +287,42 @@
           img.className = "note-photo";
           img.src = d.photo;
           img.alt = "첨부 사진";
-          // 사진은 이름 아래, 메시지 위에 넣기
           note.insertBefore(img, note.querySelector(".note-time"));
         }
         box.appendChild(note);
       });
     }
 
-    // 첫 화면 그리기
-    render();
+    /* ================= 화면 전환 및 모달 기능 전역 바인딩 ================= */
+    // type="module"을 사용하면 함수가 로컬 스코프에 갇히므로 HTML의 onclick에서 쓸 수 있게 window에 붙여줍니다.
+    window.enter = function() {
+      document.getElementById("cover").classList.remove("active");
+      document.getElementById("board").classList.add("active");
+      window.scrollTo(0, 0);
+    }
+    window.goCover = function() {
+      document.getElementById("board").classList.remove("active");
+      document.getElementById("cover").classList.add("active");
+    }
+    window.openModal = function() {
+      document.getElementById("modalBg").classList.add("active");
+    }
+    window.closeModal = function() {
+      document.getElementById("modalBg").classList.remove("active");
+      resetForm();
+    }
+    function resetForm() {
+      document.getElementById("nameInput").value = "";
+      document.getElementById("msgInput").value = "";
+      document.getElementById("fileInput").value = "";
+      document.getElementById("preview").style.display = "none";
+      document.getElementById("statusMsg").textContent = "";
+      photoData = null;
+    }
+
+    // 함수 연결
+    window.handleFile = handleFile;
+    window.submitEntry = submitEntry;
   </script>
 </body>
 </html>
